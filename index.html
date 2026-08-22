@@ -1,0 +1,649 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>GPR_REAL_TIME · AR</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#040a12;color:#e8f4ff;font-family:Arial,sans-serif}
+#app{position:fixed;inset:0}
+#hud{position:fixed;left:12px;right:12px;top:10px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+#status{background:rgba(4,12,20,.82);border:1px solid #22d3ee;border-radius:10px;padding:8px 12px;font-size:13px;line-height:1.4;pointer-events:auto;max-width:78%}
+#status b{color:#22d3ee}
+/* Menü aç/kapa düğmesi — sağ altta küçük, sabit */
+#menuToggle{position:fixed;right:12px;bottom:12px;z-index:60;pointer-events:auto;
+  width:52px;height:52px;border-radius:50%;border:0;cursor:pointer;
+  background:#0e7490;color:#fff;font-size:22px;font-weight:900;
+  box-shadow:0 2px 12px rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center}
+#menuToggle.acik{background:#b91c1c}
+/* Açılır buton paneli — toggle'ın üstünde dikey */
+#ui{position:fixed;right:12px;bottom:74px;z-index:55;display:none;
+  flex-direction:column;gap:6px;align-items:flex-end;pointer-events:none}
+#ui.goster{display:flex}
+#ui button{pointer-events:auto;background:rgba(14,116,144,.95);color:#fff;border:0;
+  border-radius:8px;padding:9px 14px;font-weight:700;font-size:13px;line-height:1;
+  height:auto;white-space:nowrap;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+#ui button.pri{background:#2fd67a;color:#04130a}
+#ui button.warn{background:#b91c1c}
+#ui button.pri{background:#2fd67a;color:#04130a}
+#ui button.warn{background:#b91c1c}
+button:disabled{opacity:.4}
+#fallback{display:none;position:fixed;inset:0;background:#071018;padding:20px;overflow:auto}
+#fallback .k{background:rgba(14,116,144,.15);border:1px solid #22d3ee;border-radius:12px;padding:14px;margin-bottom:12px}
+#fallback video{width:100%;max-height:40vh;border-radius:10px;background:#000}
+#mark{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);width:150px;height:150px;border:4px solid #ff3b4d;border-radius:50%;box-shadow:0 0 28px #ff3b4d;display:none;pointer-events:none}
+#mark:after{content:'X';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:#ff3b4d;font-size:32px;font-weight:900}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<div id="app"></div>
+<div id="hud"><div id="status"><b>GPR_REAL_TIME</b> AR hazırlanıyor…</div></div>
+<div id="ui">
+  <button id="btnStart" class="pri">AR'ı BAŞLAT</button>
+  <button id="btnRotL">⟲ DÖNDÜR</button>
+  <button id="btnRotR">DÖNDÜR ⟳</button>
+  <button id="btnFace" class="pri">KAMERAYA DÖN</button>
+  <button id="btnAgain">YENİDEN YERLEŞTİR</button>
+  <button id="btnClose" class="warn">KAPAT</button>
+</div>
+<button id="menuToggle">☰</button>
+<div id="derinlikCetvel" style="display:none;position:fixed;left:8px;top:120px;bottom:120px;width:56px;z-index:45;background:rgba(6,14,22,.78);border:1px solid rgba(34,211,238,.5);border-radius:12px;pointer-events:none">
+  <div style="position:absolute;top:-26px;left:0;right:0;text-align:center;color:#7dd3fc;font-size:12px;font-weight:700">Derinlik</div>
+  <div id="derinlikIsaret" style="position:absolute;left:-4px;right:-4px;height:4px;background:#ff3b4d;border-radius:2px"></div>
+  <div id="derinlikDeger" style="position:absolute;left:60px;color:#ff6b7a;font-size:13px;font-weight:800;white-space:nowrap">◄ 0 m</div>
+</div>
+<div id="mark"></div>
+<div id="fallback"><div class="k" id="fbNote">…</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+<script>
+// ═══ VERİ ═══
+// Öncelik: URL'deki ?d=... (gzip+base64) → yoksa gömülü __DATA__ (yerel/test)
+const GOMULU_DATA = {"schema": "gpr-real-time-ar-v2-webxr", "program": "GPR_REAL_TIME", "created": "2026-08-20T16:04:33", "source": "GPR_REAL_TIME — arkeoloji", "target": {"x_m": 4.0200000000000005, "depth_m": 0.9121537648629092, "type": "Yoğun/taş yapı", "confidence": 78.0, "radius_m": 2.22, "gps": {"lat": null, "lon": null}, "snr": 12.891557238473593, "snr_db": 22.20610762437999, "width_m": 2.22, "trace": 201, "sample": 118, "karar": "Anomali gerçekliği yüksek (%78) ancak fizik kanıtı zayıf (%35) — DOĞRUDAN KAZI ÖNERİLMEZ."}, "anchoring": {"mode": "markerless_webxr", "scale": "1:1"}, "calibration": {"required": false, "status": "not_calibrated"}, "kesit": {"mesafe_m": 4.0200000000000005, "derinlik_m": 0.9121537648629092, "genislik_m": 2.22, "guven_pct": 78, "tip": "Yoğun/taş yapı", "hat_uzunluk_m": 6.02, "maks_derinlik_m": 4.0, "hedef_yaricap_m": 1.11, "hipotezler": {"Void / cavity": 5.0, "Stone / dense structure": 65.0, "Archaeological structure": 40.0, "Geological boundary": 60.0, "Man-made structure": 53.0, "Fracture": 15.0, "Pipe": 21.0, "Metal": 39.0}, "final_karar": "STONE"}};
+
+function _urldenVeriOku(){
+  try{
+    const p = new URLSearchParams(location.search);
+    const d = p.get('d');
+    if(!d) return null;
+    // URL-safe base64 → binary
+    let b64 = d.replace(/-/g,'+').replace(/_/g,'/');
+    while(b64.length % 4) b64 += '=';
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+    // gzip çöz (pako)
+    const json = (typeof pako!=='undefined')
+      ? pako.ungzip(bytes, {to:'string'})
+      : new TextDecoder().decode(bytes);   // sıkıştırılmamışsa
+    return JSON.parse(json);
+  }catch(e){ console.warn('URL veri okunamadı:', e); return null; }
+}
+
+const DATA = _urldenVeriOku() || GOMULU_DATA;
+const K = DATA.kesit||{};
+const T = DATA.target||{};
+const MOD = (DATA.mod || 'profil').toLowerCase();   // 'hedef' | 'profil'
+const TIP_COLOR = {'BOŞLUK':0xff3b4d,'YOĞUN CİSİM':0xd7dde6,'YAPI':0xd7dde6,'KATMAN':0x4ade80,'BORU':0xf97316,'KIRIK':0x22d3ee,'METAL':0x60a5fa,'SU':0x38bdf8,'BELİRSİZ':0xffffff};
+const tipCol = TIP_COLOR[(K.tip||'BELİRSİZ').toUpperCase()] || 0xffffff;
+
+let placed=false, group=null, anchor=null, dirArrow=null, session=null, renderer=null, scene=null, camera=null, hitSource=null, faceCam=true, rotY=0, _noHit=false;
+
+const $=id=>document.getElementById(id);
+function status(m){$('status').innerHTML=m;}
+
+// ═══ KESİT ÇİZİMİ (2D canvas → doku) ═══
+function drawKesit(){
+  const W=1024, H=768, c=document.createElement('canvas'); c.width=W; c.height=H;
+  const g=c.getContext('2d');
+  const hat=K.hat_uzunluk_m||4, md=K.maks_derinlik_m||4, mes=K.mesafe_m||0, dep=K.derinlik_m||0, wid=K.genislik_m||0.5;
+  const ml=60, mt=50, mr=40, mb=40, pw=W-ml-mr, ph=H-mt-mb;
+  g.fillStyle='#0a1622'; g.fillRect(0,0,W,H);
+  // ızgara
+  g.strokeStyle='rgba(34,211,238,.18)'; g.lineWidth=1;
+  const ny=5; for(let i=0;i<=ny;i++){const y=mt+ph*i/ny; g.beginPath(); g.moveTo(ml,y); g.lineTo(W-mr,y); g.stroke();}
+  const nx=8; for(let i=0;i<=nx;i++){const x=ml+pw*i/nx; g.beginPath(); g.moveTo(x,mt); g.lineTo(x,mt+ph); g.stroke();}
+  // eksen etiketleri
+  g.fillStyle='#7dd3fc'; g.font='22px Arial';
+  for(let i=0;i<=nx;i++){g.fillText((i/nx*hat).toFixed(1), ml+pw*i/nx-14, mt+ph+26);}
+  g.fillText('mesafe (m)', ml+pw/2-40, mt+ph+50);
+  for(let i=0;i<=ny;i++){g.fillText((i/ny*md).toFixed(1), 6, mt+ph*i/ny+8);}
+  g.save(); g.translate(20, mt+ph/2); g.rotate(-Math.PI/2); g.fillText('derinlik (m)', -20, 0); g.restore();
+  // zemin çizgisi
+  g.strokeStyle='#4ade80'; g.lineWidth=3; g.beginPath(); g.moveTo(ml,mt); g.lineTo(W-mr,mt); g.stroke();
+  // hedef kutusu
+  const x0=ml+(mes/hat)*pw, y0=mt+(dep/md)*ph, bw=Math.max(20,(wid/hat)*pw), bh=Math.max(16,(wid/md)*ph);
+  g.fillStyle='rgba(255,59,77,.18)'; g.strokeStyle='#ff3b4d'; g.lineWidth=3;
+  g.fillRect(x0-bw/2, y0-bh/2, bw, bh); g.strokeRect(x0-bw/2, y0-bh/2, bw, bh);
+  g.fillStyle='#ff6b7a'; g.font='bold 24px Arial';
+  g.fillText(K.tip||'HEdef', x0-bw/2, Math.max(mt+24, y0-bh/2-12));
+  g.fillStyle='#ffe27a'; g.font='bold 20px Arial';
+  g.fillText('%'+K.guven_pct, x0+bw/2+6, Math.min(mt+ph-8, y0+bh/2-8));
+  return c;
+}
+
+// ═══ MODEL KURULUMU (moda göre) ═══
+function buildModel(pos){
+  placed=true;
+  group=new THREE.Group();
+  group.position.copy(pos);
+  if(MOD==='hedef'){ buildHedefModel(); }
+  else { buildProfilModel(); }
+  scene.add(group);
+}
+
+// ── MOD 2: 3D HACİMLİ KESİT BLOĞU ──
+function buildProfilModel(){
+  const hat=K.hat_uzunluk_m||4, md=K.maks_derinlik_m||4;
+  const kal = Math.max(0.4, Math.min(hat*0.25, 1.2)); // blok kalınlığı (derinlik ekseni)
+
+  // zemin halkası
+  const ring=new THREE.Mesh(new THREE.RingGeometry(0.28,0.34,48), new THREE.MeshBasicMaterial({color:0x2fd67a,side:THREE.DoubleSide,transparent:true,opacity:.8}));
+  ring.rotation.x=-Math.PI/2; ring.position.y=0.005; group.add(ring);
+  // tarama yönü oku
+  dirArrow=new THREE.Mesh(new THREE.ConeGeometry(0.06,0.3,12), new THREE.MeshBasicMaterial({color:0x22d3ee}));
+  dirArrow.rotation.x=Math.PI/2; dirArrow.position.set(hat*0.5,0.02,0); group.add(dirArrow);
+
+  // --- HACİMLİ BLOK: toprak dilimi (yarı saydam kenarlar) ---
+  const blok=new THREE.Mesh(
+    new THREE.BoxGeometry(hat, md, kal),
+    new THREE.MeshStandardMaterial({color:0x14303a, transparent:true, opacity:.30, side:THREE.DoubleSide, depthWrite:false}));
+  blok.position.set(0, -md/2, 0);
+  group.add(blok);
+  // blok tel kafes (kenarlar belirgin)
+  const edges=new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.BoxGeometry(hat, md, kal)),
+    new THREE.LineBasicMaterial({color:0x22d3ee, transparent:true, opacity:.5}));
+  edges.position.set(0, -md/2, 0);
+  group.add(edges);
+
+  // --- ÖN YÜZ: B-scan kesiti ---
+  const texF=new THREE.CanvasTexture(drawKesit('on'));
+  texF.anisotropy=8;
+  const front=new THREE.Mesh(new THREE.PlaneGeometry(hat,md),
+    new THREE.MeshBasicMaterial({map:texF,transparent:true,opacity:0.97,side:THREE.DoubleSide,depthWrite:false}));
+  front.position.set(0,-md/2, kal/2+0.002);
+  group.add(front);
+
+  // --- ÜST YÜZ: plan (kuşbakışı) ---
+  const texT=new THREE.CanvasTexture(drawPlan());
+  texT.anisotropy=8;
+  const top=new THREE.Mesh(new THREE.PlaneGeometry(hat,kal),
+    new THREE.MeshBasicMaterial({map:texT,transparent:true,opacity:0.92,side:THREE.DoubleSide,depthWrite:false}));
+  top.rotation.x=-Math.PI/2; top.position.set(0,0.004,0);
+  group.add(top);
+
+  // --- Hacimli hedef (blok içinde) ---
+  const r=Math.min(K.hedef_yaricap_m||0.25, 0.25);
+  const tg=new THREE.Mesh(new THREE.SphereGeometry(r,20,14),
+    new THREE.MeshStandardMaterial({color:tipCol,emissive:tipCol,emissiveIntensity:.5,transparent:true,opacity:.55}));
+  tg.position.set((K.mesafe_m||0)-hat/2, -(K.derinlik_m||0), 0);
+  group.add(tg);
+  // etiket
+  const lab=makeLabel((K.tip||'Hedef')+'  %'+(K.guven_pct||0));
+  lab.position.set((K.mesafe_m||0)-hat/2, -(K.derinlik_m||0)-r-0.18, kal/2+0.05);
+  group.add(lab);
+}
+
+// ── MOD 1: NİŞANGAH / HEDEFE YÖNLENDİRME ──
+let hedefKonum=null, nisanRing=null, nisanRing2=null;
+function buildHedefModel(){
+  // Hedef, başlangıçtan mesafe+yön uzaklıkta zeminde bir nokta
+  const mes=K.mesafe_m||3, yon=(K.yon_derece||0)*Math.PI/180;
+  const hx=Math.sin(yon)*mes, hz=-Math.cos(yon)*mes;
+  hedefKonum=new THREE.Vector3(hx, 0, hz);
+
+  // Hedef noktasında zeminde bir işaret halkası (kırmızı başlar)
+  nisanRing=new THREE.Mesh(new THREE.RingGeometry(0.35,0.45,40),
+    new THREE.MeshBasicMaterial({color:0xff3b4d,side:THREE.DoubleSide,transparent:true,opacity:.9}));
+  nisanRing.rotation.x=-Math.PI/2; nisanRing.position.set(hx,0.01,hz);
+  group.add(nisanRing);
+  nisanRing2=new THREE.Mesh(new THREE.RingGeometry(0.12,0.18,32),
+    new THREE.MeshBasicMaterial({color:0xff3b4d,side:THREE.DoubleSide,transparent:true,opacity:.9}));
+  nisanRing2.rotation.x=-Math.PI/2; nisanRing2.position.set(hx,0.012,hz);
+  group.add(nisanRing2);
+  // Dikey ışın (hedefi uzaktan gör)
+  const beam=new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.03,2.2,10),
+    new THREE.MeshBasicMaterial({color:0xff3b4d,transparent:true,opacity:.5}));
+  beam.position.set(hx,1.1,hz); group.add(beam);
+  // Yer altı hedef küresi (derinlikte)
+  const r=Math.min(K.hedef_yaricap_m||0.25,0.25);
+  const tg=new THREE.Mesh(new THREE.SphereGeometry(r,18,12),
+    new THREE.MeshStandardMaterial({color:tipCol,emissive:tipCol,emissiveIntensity:.5,transparent:true,opacity:.6}));
+  tg.position.set(hx,-(K.derinlik_m||0),hz); group.add(tg);
+  group._hedefKure=tg; group._beam=beam;
+}
+
+function drawKesit(yuz){
+  const W=1024, H=768, c=document.createElement('canvas'); c.width=W; c.height=H;
+  const g=c.getContext('2d');
+  const hat=K.hat_uzunluk_m||4, md=K.maks_derinlik_m||4, mes=K.mesafe_m||0, dep=K.derinlik_m||0, wid=K.genislik_m||0.5;
+  const ml=60, mt=50, mr=40, mb=40, pw=W-ml-mr, ph=H-mt-mb;
+  g.fillStyle='#0a1622'; g.fillRect(0,0,W,H);
+  g.strokeStyle='rgba(34,211,238,.18)'; g.lineWidth=1;
+  const ny=5; for(let i=0;i<=ny;i++){const y=mt+ph*i/ny; g.beginPath(); g.moveTo(ml,y); g.lineTo(W-mr,y); g.stroke();}
+  const nx=8; for(let i=0;i<=nx;i++){const x=ml+pw*i/nx; g.beginPath(); g.moveTo(x,mt); g.lineTo(x,mt+ph); g.stroke();}
+  g.fillStyle='#7dd3fc'; g.font='22px Arial';
+  for(let i=0;i<=nx;i++){g.fillText((i/nx*hat).toFixed(1), ml+pw*i/nx-14, mt+ph+26);}
+  g.fillText('mesafe (m)', ml+pw/2-40, mt+ph+50);
+  for(let i=0;i<=ny;i++){g.fillText((i/ny*md).toFixed(1), 6, mt+ph*i/ny+8);}
+  g.save(); g.translate(20, mt+ph/2); g.rotate(-Math.PI/2); g.fillText('derinlik (m)', -20, 0); g.restore();
+  g.strokeStyle='#4ade80'; g.lineWidth=3; g.beginPath(); g.moveTo(ml,mt); g.lineTo(W-mr,mt); g.stroke();
+  const x0=ml+(mes/hat)*pw, y0=mt+(dep/md)*ph, bw=Math.max(20,(wid/hat)*pw), bh=Math.max(16,(wid/md)*ph);
+  g.fillStyle='rgba(255,59,77,.18)'; g.strokeStyle='#ff3b4d'; g.lineWidth=3;
+  g.fillRect(x0-bw/2, y0-bh/2, bw, bh); g.strokeRect(x0-bw/2, y0-bh/2, bw, bh);
+  g.fillStyle='#ff6b7a'; g.font='bold 24px Arial';
+  g.fillText(K.tip||'Hedef', x0-bw/2, Math.max(mt+24, y0-bh/2-12));
+  g.fillStyle='#ffe27a'; g.font='bold 20px Arial';
+  g.fillText('%'+K.guven_pct, x0+bw/2+6, Math.min(mt+ph-8, y0+bh/2-8));
+  return c;
+}
+
+// Üst yüz için plan (kuşbakışı) çizimi
+function drawPlan(){
+  const W=1024, H=384, c=document.createElement('canvas'); c.width=W; c.height=H;
+  const g=c.getContext('2d');
+  const hat=K.hat_uzunluk_m||4, mes=K.mesafe_m||0, wid=K.genislik_m||0.5;
+  g.fillStyle='#12303a'; g.fillRect(0,0,W,H);
+  g.strokeStyle='rgba(34,211,238,.25)'; g.lineWidth=1;
+  for(let i=0;i<=8;i++){const x=W*i/8; g.beginPath(); g.moveTo(x,0); g.lineTo(x,H); g.stroke();}
+  for(let i=0;i<=3;i++){const y=H*i/3; g.beginPath(); g.moveTo(0,y); g.lineTo(W,y); g.stroke();}
+  // hedef plan izi (üstten)
+  const cx=(mes/hat)*W, cy=H/2, rw=Math.max(30,(wid/hat)*W), rh=H*0.4;
+  g.fillStyle='rgba(255,59,77,.35)'; g.strokeStyle='#ff3b4d'; g.lineWidth=3;
+  g.beginPath(); g.ellipse(cx,cy,rw/2,rh/2,0,0,Math.PI*2); g.fill(); g.stroke();
+  g.fillStyle='#ffd0d0'; g.font='bold 26px Arial'; g.fillText('PLAN (üstten)', 20, 34);
+  return c;
+}
+
+function makeLabel(text){
+  const c=document.createElement('canvas'); c.width=512; c.height=96;
+  const g=c.getContext('2d');
+  g.fillStyle='rgba(4,12,20,.85)'; g.strokeStyle='#22d3ee'; g.lineWidth=3;
+  const w=g.measureText?512:0;
+  g.beginPath(); g.roundRect(4,4,504,88,14); g.fill(); g.stroke();
+  g.fillStyle='#e8f4ff'; g.font='bold 44px Arial'; g.textAlign='center'; g.textBaseline='middle';
+  g.fillText(text,256,52);
+  const tex=new THREE.CanvasTexture(c);
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true,depthTest:false}));
+  sp.scale.set(1.6,0.3,1); return sp;
+}
+
+// ═══ AR OTURUMU ═══
+// ═══ AR NEDEN ÇALIŞMIYOR? — akıllı teşhis ═══
+function _isMobile(){
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
+async function arTeshis(){
+  // Dönüş: {ok:true} veya {ok:false, sebep, baslik, detay}
+  // 1) Güvenli bağlam mı? (https veya localhost). file:// ve http://IP değil.
+  const guvenli = window.isSecureContext;
+  const proto = location.protocol;   // 'https:', 'http:', 'file:'
+  if(!guvenli || (!navigator.xr && proto !== 'https:')){
+    if(proto === 'file:'){
+      return {ok:false, sebep:'file',
+        baslik:'AR için sayfa dosyadan açılamaz',
+        detay:'Bu sayfa <b>file://</b> olarak açıldığı için tarayıcı AR/WebXR\'ı '
+             +'kapatır. Sayfayı <b>https://</b> bir adresten açın '
+             +'(GitHub Pages / ngrok) ya da bilgisayarda <b>localhost</b> ile.'};
+    }
+    if(proto === 'http:'){
+      return {ok:false, sebep:'http',
+        baslik:'AR için güvenli bağlantı (HTTPS) gerekli',
+        detay:'Sayfa <b>http://</b> ile açıldı. WebXR yalnızca <b>https://</b> '
+             +'veya <b>localhost</b> üzerinde çalışır. Geçerli sertifikalı bir '
+             +'HTTPS adresi kullanın (self-signed sertifika telefonda yetmez).'};
+    }
+    if(!navigator.xr){
+      return {ok:false, sebep:'nosecure',
+        baslik:'Güvenli bağlam yok',
+        detay:'Tarayıcı bu sayfayı güvenli saymadığı için WebXR kapalı. '
+             +'Geçerli HTTPS adresi gerekir.'};
+    }
+  }
+  // 2) WebXR API var mı?
+  if(!navigator.xr){
+    return {ok:false, sebep:'noxr',
+      baslik:'Bu tarayıcı WebXR desteklemiyor',
+      detay: _isMobile()
+        ? 'Android\'de <b>Google Chrome</b> kullanın (Samsung Internet/Firefox '
+          +'AR\'ı sınırlı destekler). iPhone Safari WebXR-AR desteklemez.'
+        : 'Masaüstü tarayıcılarda AR donanımı yoktur; bu normaldir.'};
+  }
+  // 3) immersive-ar destekleniyor mu?
+  let supported=false;
+  try{ supported=await navigator.xr.isSessionSupported('immersive-ar'); }catch(e){ supported=false; }
+  if(!supported){
+    if(!_isMobile()){
+      return {ok:false, sebep:'desktop',
+        baslik:'Masaüstünde AR yok — 3B önizleme',
+        detay:'AR yalnızca ARCore (Android) / ARKit (iPhone) olan telefonlarda '
+             +'çalışır. Bu bilgisayarda kesiti <b>3B önizleme</b> olarak '
+             +'döndürerek gösteriyoruz.'};
+    }
+    return {ok:false, sebep:'noarcore',
+      baslik:'Bu telefon AR (ARCore) desteklemiyor',
+      detay:'Telefonunuz Google\'ın ARCore sertifikalı cihaz listesinde değil, '
+           +'bu yüzden gerçek AR açılamıyor. (Yeni çıkan modeller genelde '
+           +'birkaç ay içinde listeye eklenir.)<br><br>'
+           +'<b>Şu an kesit 3B önizleme olarak gösteriliyor</b> — döndürerek '
+           +'inceleyebilirsiniz. Gerçek AR için ARCore destekli bir cihazda '
+           +'(çoğu Samsung Galaxy, Pixel, üst segment Xiaomi) aynı bağlantıyı '
+           +'açmanız yeterli; kurulum gerekmez.'};
+  }
+  return {ok:true};
+}
+
+async function startAR(){
+  status('<b>AR</b> başlatılıyor…');
+  try{
+    const t = await arTeshis();
+    if(!t.ok){
+      status('<b>'+t.baslik+'</b>');
+      showFallback('<b>'+t.baslik+'</b><br><br>'+t.detay
+                   +'<br><br><span style="color:#7dd3fc">Aşağıda 3B önizleme '
+                   +'gösteriliyor.</span>');
+      startPreview();
+      return;
+    }
+    // ── ÖNCE oturumu aç (three.js DEVREDE DEĞİLKEN) ──
+    // Google örneği three.js karışmadan requestSession çağırır. renderer'ı
+    // oturum açıldıktan SONRA kuruyoruz ki WebGL context / xr.enabled çakışması
+    // oturumu "not supported" ile reddetmesin.
+    const denemeler = [
+      {ad:'hit-test+overlay', ref:'local', opt:{requiredFeatures:['hit-test'], optionalFeatures:['dom-overlay','local-floor'], domOverlay:{root:$('ui')}}},
+      {ad:'hit-test',         ref:'local', opt:{requiredFeatures:['hit-test']}},
+      {ad:'hit-test-opsiyon', ref:'local', opt:{optionalFeatures:['hit-test','local-floor','dom-overlay'], domOverlay:{root:$('ui')}}},
+      {ad:'viewer-sade',      ref:'viewer', opt:{}},
+      {ad:'parametresiz',     ref:'viewer', opt:null}
+    ];
+    session=null;
+    let sonHata=null, kullanilanRef='viewer';
+    for(const d of denemeler){
+      try{
+        status('<b>AR başlatılıyor…</b>');
+        session = (d.opt===null)
+          ? await navigator.xr.requestSession('immersive-ar')
+          : await navigator.xr.requestSession('immersive-ar', d.opt);
+        kullanilanRef = d.ref;
+        break;
+      }catch(err){
+        sonHata=err;
+        session=null;
+      }
+    }
+    if(!session){
+      // Bu noktaya gelinmesi genelde cihazın ARCore/ARKit desteklememesi demektir.
+      throw new Error('Bu cihazda AR oturumu başlatılamıyor. '
+        +'Cihazınız ARCore (Android) / ARKit (iOS) desteklemiyor olabilir. '
+        +'3B önizleme gösteriliyor.');
+    }
+
+    // ── Oturum AÇILDI; ŞİMDİ three.js'i kur ve bağla ──
+    renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+    renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    renderer.xr.enabled=true;
+    document.getElementById('app').appendChild(renderer.domElement);
+    scene=new THREE.Scene();
+    camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,0.01,100);
+    scene.add(new THREE.HemisphereLight(0xffffff,0x334455,1.0));
+    const dl=new THREE.DirectionalLight(0xffffff,0.7); dl.position.set(2,3,1); scene.add(dl);
+
+    try{ renderer.xr.setReferenceSpaceType(kullanilanRef); }catch(_){}
+    await renderer.xr.setSession(session);
+
+    // ── Referans uzayı: kullanılan tipten başlayarak destekleneni bul ──
+    let ref=null;
+    const refSira = kullanilanRef==='local'
+      ? ['local','local-floor','viewer']
+      : ['viewer','local','local-floor'];
+    for(const tip of refSira){
+      try{ ref=await session.requestReferenceSpace(tip); break; }
+      catch(_){}
+    }
+
+    // ── hit-test dene; yoksa AR yine açılır (kameranın önüne yerleştirme) ──
+    hitSource=null;
+    try{
+      const viewerRef=await session.requestReferenceSpace('viewer');
+      hitSource=await session.requestHitTestSource({space:viewerRef});
+    }catch(_){
+      if(ref){ try{ hitSource=await session.requestHitTestSource({space:ref}); }catch(_){} }
+    }
+
+    session.addEventListener('select',onSelect);
+    if(session.domOverlayRoot){ try{session.domOverlayRoot.append($('ui'));}catch(e){} }
+    renderer.setAnimationLoop(onFrame);
+
+    // Mod 2 ise sol derinlik cetvelini göster ve doldur
+    if(MOD!=='hedef'){ derinlikCetveliKur(); }
+
+    if(hitSource){
+      status(MOD==='hedef'
+        ? '<b>Zemine dokunun</b> — hedef noktası oraya yerleşir, sonra yürüyün.'
+        : '<b>Zemine dokunun</b> — 3D kesit oraya gömülür. Çevresinde dolaşın.');
+    }else{
+      _noHit=true;
+      status(MOD==='hedef'
+        ? '<b>AR açık.</b> Hedef önünüze yerleştirildi — nişangaha yürüyün.'
+        : '<b>AR açık.</b> 3D kesit önünüze yerleştirildi. Çevresinde dolaşın.');
+    }
+  }catch(e){
+    showFallback('AR oturumu açılamadı: '+e.message+'  → 3B önizleme açılıyor…');
+    startPreview();
+  }
+}
+
+// MOD 2: Sol derinlik cetvelini göster ve hedef derinliğini işaretle
+function derinlikCetveliKur(){
+  const cet=$('derinlikCetvel'); if(!cet) return;
+  cet.style.display='block';
+  const md=K.maks_derinlik_m||4, dep=K.derinlik_m||0;
+  // hedef işaret çizgisi (üst=0, alt=maks derinlik)
+  const oran=Math.max(0,Math.min(1, dep/md));
+  const is=$('derinlikIsaret'), dg=$('derinlikDeger');
+  if(is) is.style.top='calc('+(oran*100)+'% - 2px)';
+  if(dg){ dg.style.top='calc('+(oran*100)+'% - 8px)'; dg.textContent='◄ '+dep.toFixed(2)+' m'; }
+  // cetvel üstüne derinlik rakamları (0..maks, 4 aralık)
+  // (basit: mevcut DOM'a ekle, tekrar çağrılırsa temizle)
+  [...cet.querySelectorAll('.cetTik')].forEach(e=>e.remove());
+  for(let i=0;i<=4;i++){
+    const t=document.createElement('div');
+    t.className='cetTik';
+    t.style.cssText='position:absolute;left:6px;color:#9fd7f5;font-size:11px;font-weight:700;top:calc('+(i*25)+'% - 7px)';
+    t.textContent=(md*i/4).toFixed(1);
+    cet.appendChild(t);
+  }
+}
+
+function onFrame(time, frame){
+  if(frame&&hitSource){
+    const hit=frame.getHitTestResults(hitSource);
+    if(hit.length){
+      const pose=hit[0].getPose(renderer.xr.getReferenceSpace());
+      if(pose&&!placed){
+        if(!anchor){
+          anchor=new THREE.Mesh(new THREE.RingGeometry(0.22,0.26,40),new THREE.MeshBasicMaterial({color:0x22d3ee,side:THREE.DoubleSide}));
+          anchor.rotation.x=-Math.PI/2; scene.add(anchor);
+        }
+        anchor.position.set(pose.transform.position.x,0.01,pose.transform.position.z);
+        anchor.visible=true;
+      }
+    }
+  }
+  // hit-test yoksa: model daha yerleşmediyse kameranın ~1.5 m önüne koy
+  if(_noHit && !placed && camera){
+    const dir=new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    const p=camera.position.clone().add(dir.multiplyScalar(1.5));
+    buildModel({x:p.x, y:0, z:p.z});
+  }
+  if(group){
+    if(MOD==='hedef'){
+      hedefYonlendir();   // nişangah: mesafe + bakış kontrolü
+    } else if(faceCam){
+      const p=camera.position; group.lookAt(p.x,0,p.z);
+    } else {
+      group.rotation.y=rotY;
+    }
+  }
+  renderer.render(scene,camera);
+}
+
+// MOD 1: hedefe mesafe + bakış → nişangahı kırmızıdan yeşile çevir
+let _ulasildi=false;
+function hedefYonlendir(){
+  if(!hedefKonum || !camera || !group) return;
+  // Kameranın dünya konumu (başlangıç 0 kabul; WebXR hareket takibi)
+  const cam=new THREE.Vector3();
+  camera.getWorldPosition ? camera.getWorldPosition(cam) : cam.copy(camera.position);
+  // group'un dünya konumu + hedefin group içi ofseti = hedefin dünya konumu
+  const hedefDunya=new THREE.Vector3(
+    group.position.x + hedefKonum.x,
+    0,
+    group.position.z + hedefKonum.z);
+  // yatay mesafe
+  const dx=cam.x-hedefDunya.x, dz=cam.z-hedefDunya.z;
+  const mesafe=Math.sqrt(dx*dx+dz*dz);
+  // kameranın baktığı yön ile hedefe olan yön arasındaki açı
+  const bakis=new THREE.Vector3(); camera.getWorldDirection(bakis);
+  const hedefYon=new THREE.Vector3(hedefDunya.x-cam.x,0,hedefDunya.z-cam.z);
+  let acibenzer=0;
+  if(hedefYon.length()>0.01){
+    hedefYon.normalize();
+    const b2=new THREE.Vector3(bakis.x,0,bakis.z);
+    if(b2.length()>0.01){ b2.normalize(); acibenzer=b2.x*hedefYon.x+b2.z*hedefYon.z; }
+  }
+  const bakiyor = acibenzer>0.85;      // ~32° içinde hedefe bakıyor
+  const yakin   = mesafe<0.6;          // 60 cm içinde
+  const ulasildi = yakin && bakiyor;   // (b) hem yakın hem bakıyor
+
+  // renkleri güncelle
+  const renk = ulasildi ? 0x2fd67a : (yakin||bakiyor ? 0xffc13c : 0xff3b4d);
+  if(nisanRing) nisanRing.material.color.setHex(renk);
+  if(nisanRing2) nisanRing2.material.color.setHex(renk);
+  if(group._beam) group._beam.material.color.setHex(renk);
+
+  // durum yazısı + mesafe (canlı)
+  const okYaz = bakiyor ? '' : (acibenzer>0 ? ' · hedefe dönün' : ' · arkanızda, dönün');
+  if(ulasildi && !_ulasildi){
+    _ulasildi=true;
+    status('<b style="color:#2fd67a">◉ HEDEFE ULAŞILDI</b> · '+(K.tip||'')+' · derinlik '+((K.derinlik_m||0).toFixed(2))+' m');
+  } else if(!ulasildi){
+    _ulasildi=false;
+    status('<b>Hedefe yürüyün</b> · mesafe: '+mesafe.toFixed(2)+' m'+okYaz);
+  }
+}
+
+function onSelect(e){
+  // hit-test varsa zemin konumuna, yoksa kameranın önüne yerleştir
+  if(hitSource && e.frame){
+    const hit=e.frame.getHitTestResults(hitSource);
+    if(hit.length){
+      const pose=hit[0].getPose(renderer.xr.getReferenceSpace());
+      if(pose){
+        const p=pose.transform.position;
+        if(!placed){ buildModel({x:p.x,y:0,z:p.z}); status('<b>Yerleştirildi.</b> Döndürmek için ⟲/⟳, tekrar için YENİDEN.'); }
+        else { group.position.set(p.x,0,p.z); status('Kesit yeni konuma taşındı.'); }
+        if(anchor) anchor.visible=false;
+        return;
+      }
+    }
+  }
+  // hit-test yok: kameranın önüne (yeniden) yerleştir
+  if(camera){
+    const dir=new THREE.Vector3(); camera.getWorldDirection(dir);
+    const p=camera.position.clone().add(dir.multiplyScalar(1.5));
+    if(group){ scene.remove(group); group=null; placed=false; }
+    buildModel({x:p.x,y:0,z:p.z});
+    status('Kesit önünüze yerleştirildi. Yürüyerek çevresinde dolaşabilirsiniz.');
+  }
+}
+
+// ═══ 3B ÖNİZLEME (fallback / masaüstü) ═══
+function startPreview(){
+  try{
+    renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+    renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    document.getElementById('app').appendChild(renderer.domElement);
+    scene=new THREE.Scene();
+    const ht=K.maks_derinlik_m||4, hw=K.hat_uzunluk_m||4;
+    camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,0.01,200);
+    camera.position.set(0,ht*1.3,hw*1.6); camera.lookAt(0,-ht/2,0);
+    scene.add(new THREE.HemisphereLight(0xffffff,0x334455,1.1));
+    const dl=new THREE.DirectionalLight(0xffffff,0.7); dl.position.set(3,4,2); scene.add(dl);
+    buildModel({x:0,y:0,z:0});
+    const grid=new THREE.GridHelper(Math.max(hw*2,8),16,0x22d3ee,0x153a4e);
+    grid.position.y=-0.01; scene.add(grid);
+    // Otomatik dönüş + parmakla döndürme/yakınlaştırma
+    let t0=performance.now(), autoRot=true, manRotY=0, manRotX=0.35, camDist=hw*1.9;
+    const cv=renderer.domElement;
+    let lastX=0,lastY=0,dragging=false,pinchD=0;
+    cv.addEventListener('touchstart',(e)=>{
+      autoRot=false;
+      if(e.touches.length===1){ dragging=true; lastX=e.touches[0].clientX; lastY=e.touches[0].clientY; }
+      else if(e.touches.length===2){ dragging=false; pinchD=_dist(e.touches); }
+    },{passive:true});
+    cv.addEventListener('touchmove',(e)=>{
+      if(e.touches.length===1 && dragging){
+        const dx=e.touches[0].clientX-lastX, dy=e.touches[0].clientY-lastY;
+        lastX=e.touches[0].clientX; lastY=e.touches[0].clientY;
+        manRotY += dx*0.01; manRotX = Math.max(0.05, Math.min(1.4, manRotX + dy*0.01));
+      } else if(e.touches.length===2){
+        const d=_dist(e.touches);
+        if(pinchD) camDist = Math.max(hw*0.6, Math.min(hw*5, camDist*(pinchD/d)));
+        pinchD=d;
+      }
+    },{passive:true});
+    cv.addEventListener('touchend',()=>{ dragging=false; pinchD=0; },{passive:true});
+    function _dist(t){ const a=t[0],b=t[1]; return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY); }
+
+    renderer.setAnimationLoop((t)=>{
+      if(autoRot){ manRotY=(t-t0)/1000*0.4; }
+      const cx=Math.sin(manRotY)*Math.cos(manRotX)*camDist;
+      const cz=Math.cos(manRotY)*Math.cos(manRotX)*camDist;
+      const cy=Math.sin(manRotX)*camDist;
+      camera.position.set(cx, cy, cz);
+      camera.lookAt(0,-ht/2,0);
+      renderer.render(scene,camera);
+    });
+    status('<b>3B ÖNİZLEME</b> — parmakla döndürün, iki parmakla yakınlaştırın. '
+          +'(AR destekli cihazda bu sayfa zemine gömülür.)');
+    $('btnFace').style.display='none'; $('btnAgain').style.display='none';
+    $('btnRotL').style.display='none'; $('btnRotR').style.display='none';
+  }catch(e){ status('Görüntüleme açılamadı: '+e.message); }
+}
+
+function showFallback(msg){
+  $('fbNote').innerHTML=msg;
+  // Kamera arka planını yalnızca mobil + güvenli bağlamda dene
+  // (masaüstünde arka kamera yok; gereksiz izin istemeyelim).
+  if(_isMobile() && window.isSecureContext && navigator.mediaDevices){
+    const v=document.createElement('video'); v.autoplay=v.playsinline=true; v.muted=true;
+    try{
+      navigator.mediaDevices.getUserMedia(
+        {video:{facingMode:{ideal:'environment'}},audio:false})
+        .then(s=>{v.srcObject=s;}).catch(()=>{});
+    }catch(e){}
+    const d=document.createElement('div'); d.appendChild(v); $('fallback').appendChild(d);
+  }
+  $('fallback').style.display='block';
+}
+
+// ═══ KONTROLLER ═══
+// Menü aç/kapa (☰). Başlangıçta menü AÇIK (AR'ı BAŞLAT görünsün).
+const uiEl=$('ui'), mtEl=$('menuToggle');
+uiEl.classList.add('goster'); // ilk açılışta görünür
+function menuKapat(){ uiEl.classList.remove('goster'); mtEl.classList.remove('acik'); mtEl.textContent='☰'; }
+function menuAc(){ uiEl.classList.add('goster'); mtEl.classList.add('acik'); mtEl.textContent='✕'; }
+mtEl.onclick=()=>{ uiEl.classList.contains('goster') ? menuKapat() : menuAc(); };
+// Bir işlem butonuna basınca menüyü otomatik kapat (AR görüntüsü açık kalsın)
+['btnRotL','btnRotR','btnFace','btnAgain'].forEach(id=>{
+  const b=$(id); if(b){ const eski=b.onclick; b.addEventListener('click',()=>{ setTimeout(menuKapat,150); }); }
+});
+
+$('btnStart').onclick=startAR;
+$('btnRotL').onclick=()=>{faceCam=false; rotY+=(Math.PI/12); if(group)group.rotation.y=rotY;};
+$('btnRotR').onclick=()=>{faceCam=false; rotY-=(Math.PI/12); if(group)group.rotation.y=rotY;};
+$('btnFace').onclick=()=>{faceCam=true; status('Kesit kameraya doğru döner.');};
+$('btnAgain').onclick=()=>{placed=false; if(group){scene.remove(group);group=null;} status('Yeni yere yerleştirmek için zemine dokunun.');};
+$('btnClose').onclick=()=>{try{session&&session.end();}catch(e){} location.reload();};
+status('<b>GPR_REAL_TIME</b> — hedef: '+K.tip+' · derinlik: '+((K.derinlik_m||0).toFixed(2))+' m · %'+(K.guven_pct||0)+'. AR için BAŞLAT.');
+</script></body></html>
